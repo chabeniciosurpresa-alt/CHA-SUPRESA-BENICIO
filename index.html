@@ -952,7 +952,7 @@ function xPrecForm(p){
    const o=mk(v),q=xParts(o),k=xK(),z=JSON.parse(o.tempos),r=num(p.rendimento)||1,u=x=>x/r,ing=num(p.custo),emb=u(num(v.embalagem_total)),base=ing+emb+u(q.trab+q.gas+q.luz+q.agua),rat=base>0?rateio():0,cus=base+rat,m=num(v.margem),t=taxa(),mn=sugeridoDe(cus,0),sug=sugeridoDe(cus,m),pr=num(v.preco),real=margemDe(pr,cus);
    const miss=[num(z.gas)&&!k.gas&&'gás',num(z.agua)&&!k.agua&&'água',(num(z.panela)||num(z.bat)||num(z.forno)||num(z.liq))&&!num(CFG.kwh)&&'energia (kWh)',num(v.tempo_min)&&!xHora()&&'mão de obra (quanto você quer ganhar)'].filter(Boolean);
    const row=(a,b)=>b>0?`<div class=cpr><span>${a}</span><b>${brl4(b)}</b></div>`:'';
-   setHtml(el,row('Ingredientes',ing)+row('Embalagem e outros',emb)+row('Mão de obra',u(q.trab))+row('Gás',u(q.gas))+row('Energia',u(q.luz))+row('Água',u(q.agua))+row('Custos fixos',rat)+`<div class=cpr><span>Custo total por unidade</span><b>${brl4(cus)}</b></div>${t?`<div class=cpr><span>Taxas sobre a venda</span><b>${fmtN(t)}%</b></div>`:''}<div class=cpr><span>Preço mínimo (lucro zero)</span><b>${mn?brl(mn):'—'}</b></div><div class="cpr big"><span>Preço sugerido para ${fmtN(m)}% de lucro</span><b>${sug?brl(sug):'—'}</b></div>${sug?`<button type=button class=btn-o data-use="${sug}">Usar o preço sugerido</button>`:''}${pr>0&&cus>0&&real!=null?`<div class=cpr style="margin-top:8px"><span>Com ${brl(pr)}, seu lucro é</span><b style="color:var(--${real<m-0.5?'ba':'ok'})">${Math.round(real)}% · ${brl(pr*(1-t/100)-cus)} por unidade</b></div>`:''}${miss.length?`<p class=hint style="color:var(--ba)">Falta cadastrar em Configurações: ${miss.join(', ')}.</p>`:''}${ing>0?'':'<p class=hint style="color:var(--ba)">Esta receita ainda não tem ingredientes com preço.</p>'}`)},
+   setHtml(el,row('Ingredientes',ing)+row('Embalagem e outros',emb)+row('Mão de obra',u(q.trab))+row('Gás',u(q.gas))+row('Energia',u(q.luz))+row('Água',u(q.agua))+row('Custos fixos',rat)+`<div class=cpr><span>Custo total por unidade</span><b>${brl4(cus)}</b></div>${t?`<div class=cpr><span>Taxas sobre a venda</span><b>${fmtN(t)}%</b></div>`:''}<div class=cpr><span>Preço mínimo (lucro zero)</span><b>${mn?brl(mn):'—'}</b></div><div class="cpr big"><span>Preço sugerido para ${fmtN(m)}% de lucro</span><b>${sug?brl(sug):'—'}</b></div>${sug?`<button type=button class=btn-o data-use="${sug}">Usar o preço sugerido</button>`:''}${pr>0&&cus>0&&real!=null?`<div class="cpr big" style="margin-top:8px"><span>Com ${brl(pr)}, seu lucro é</span><b style="color:var(--${real<m-0.5?'ba':'ok'})">${Math.round(real)}% · ${brl(pr*(1-t/100)-cus)} por unidade</b></div>`:''}${miss.length?`<p class=hint style="color:var(--ba)">Falta cadastrar em Configurações: ${miss.join(', ')}.</p>`:''}${ing>0?'':'<p class=hint style="color:var(--ba)">Esta receita ainda não tem ingredientes com preço.</p>'}`)},
   save:async v=>{if(v.margem<0||v.margem+taxa()>=100)return toast('Lucro desejado + taxas precisam somar menos de 100%.','bad'),false;
    const o=mk(v),{error}=await sb.from('produtos').update({embalagem_total:v.embalagem_total,tempo_min:v.tempo_min,tempos:o.tempos,margem:v.margem,preco:v.preco,custo_extra:xExtra(o)}).eq('id',p.id);
    if(error)return fail(error);return true}})}
@@ -1726,7 +1726,7 @@ function recLive2(fm){
  for(const l of v.ficha){const i=I.find(x=>x.id===l.insumo_id);if(!i)continue;if(!num(i.custo_unit))sem.push(i.nome);
   const c=linhaCusto(l,i);if(c==null){mis.push([i,l.unidade||i.unidade]);continue}tot+=c;det.push([i,l,c])}
  const g=v.rend_tipo==='g',r=num(v.rendimento)>0?num(v.rendimento):1;
- setHtml(el,(det.length?`<div style="margin-bottom:8px">${det.map(([i,l,c])=>`<div class=cpr><span>${esc(i.nome)} <small class=mute>${fmtN(l.quantidade)} ${l.unidade||i.unidade}${perdaPct(i.id)?` · perda ${fmtN(perdaPct(i.id))}%`:''}</small></span><b>${brl4(c)} <small class=mute>${tot>0?Math.round(c/tot*100):0}%</small></b></div>`).join('')}</div>`:'')
+ setHtml(el,(det.length?`<div data-ing style="margin-bottom:8px">${det.map(([i,l,c])=>`<div class=cpr><span>${esc(i.nome)} <small class=mute>${fmtN(l.quantidade)} ${l.unidade||i.unidade}${perdaPct(i.id)?` · perda ${fmtN(perdaPct(i.id))}%`:''}</small></span><b>${brl4(c)} <small class=mute>${tot>0?Math.round(c/tot*100):0}%</small></b></div>`).join('')}</div>`:'')
   +`<div class=cpr><span>Custo dos ingredientes (receita inteira)</span><b>${brl(tot)}</b></div>`
   +`<div class="cpr big"><span>Custo ${g?'por grama':'por unidade'}</span><b>${brl4(tot/r)}</b></div>`
   +mis.filter((m,k)=>mis.findIndex(x=>x[0].id===m[0].id)===k).map(([i,u])=>eqBox(i,u)).join('')
@@ -1774,8 +1774,15 @@ async function xSync(){
  .kpi.kart:hover .art{transform:none!important}
  .kpi.kart{animation:none!important}
 }
-#fm #calc.calc-dock{flex:none;margin:0;border:0;border-top:1px solid var(--bd);border-radius:0;background:var(--ps);max-height:26vh;overflow:auto;padding:8px 16px;font-size:12.5px;box-shadow:0 -8px 16px -10px #2a1d1d40}
-body.kb-open #fm #calc.calc-dock{max-height:78px}
+#cdock{flex:none;background:var(--ps);border-top:1px solid var(--bd);box-shadow:0 -8px 16px -10px #2a1d1d40}
+#cdock .cd-t{display:block;width:100%;border:0;background:none;padding:7px;font:500 12px Inter,sans-serif;color:var(--mu)}
+#cdock #calc{border:0;border-radius:0;margin:0;background:none;padding:2px 16px 8px;font-size:13px}
+#cdock:not(.open) #calc .cpr:not(.big),#cdock:not(.open) #calc [data-ing]{display:none}
+#cdock.open #calc{max-height:40vh;overflow:auto}
+body.kb-open #cdock .cd-t{display:none}
+body.kb-open #cdock #calc{max-height:54px;overflow:hidden}
+body.kb-open #cdock #calc .cpr:not(.big),body.kb-open #cdock #calc [data-ing]{display:none}
+#dr{height:auto!important}
 /* atualização ao vivo sem animar de novo */
 body.soft-r *{animation:none!important}
 </style>
@@ -1783,7 +1790,7 @@ body.soft-r *{animation:none!important}
 /* fontes decorativas das "eras" entram só depois que a tela já abriu */
 addEventListener('load',()=>setTimeout(()=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=UnifrakturCook:wght@700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Oswald:wght@400;500&family=Permanent+Marker&family=Rozha+One&display=swap';document.head.append(l)},1200));
 /* resumo de custo preso embaixo da gaveta (entre os campos e os botões), não rola junto */
-{const f0=form;form=function(o){f0(o);const c=document.querySelector('#fm #calc'),df=document.querySelector('#fm .df');if(c&&df){c.classList.add('calc-dock');df.parentNode.insertBefore(c,df)}}}
+{const f0=form;form=function(o){f0(o);const c=document.querySelector('#fm #calc'),df=document.querySelector('#fm .df');if(c&&df){const w=document.createElement('div');w.id='cdock';w.innerHTML='<button type=button class=cd-t>Ver detalhes do custo</button>';df.parentNode.insertBefore(w,df);w.append(c);w.querySelector('.cd-t').onclick=()=>{w.classList.toggle('open');w.querySelector('.cd-t').textContent=w.classList.contains('open')?'Esconder detalhes':'Ver detalhes do custo'}}}}
 /* com o teclado aberto o resumo encolhe para não cobrir os campos */
 document.addEventListener('focusin',e=>{if(e.target.closest&&e.target.closest('#fm')&&/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))document.body.classList.add('kb-open')});
 document.addEventListener('focusout',()=>setTimeout(()=>{if(!/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName||''))document.body.classList.remove('kb-open')},150));
