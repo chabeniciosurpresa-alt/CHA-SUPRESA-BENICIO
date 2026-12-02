@@ -209,7 +209,7 @@ const sugeridoDe=(cus,m)=>{const d=1-(num(m)+taxa())/100;return d>0&&cus>0?Math.
 const sugerido=p=>sugeridoDe(cT(p),p.margem);
 const margemDe=(pr,cus)=>num(pr)>0?(num(pr)*(1-taxa()/100)-cus)/num(pr)*100:null;
 const margemReal=p=>margemDe(p.preco,cT(p));
-const abaixo=p=>{const m=margemReal(p);return m!=null&&cT(p)>0&&m<num(p.margem)-0.5};
+const abaixo=p=>{if(isBase(p))return false;const m=margemReal(p);return m!=null&&cT(p)>0&&m<num(p.margem)-0.5};
 const custoIng=(p,F,I2,adj=()=>1)=>F.filter(f=>f.produto_id===p.id).reduce((a,f)=>{const i=I2.get(f.insumo_id);return i?a+conv(f.quantidade,f.unidade||i.unidade,i.unidade)*num(i.custo_unit)*adj(i):a},0)/(num(p.rendimento)||1);
 const FP=['Pix','Dinheiro','Débito','Crédito'];
 
@@ -678,7 +678,8 @@ AIH.producao=['Como organizar a produção do dia para perder menos tempo?'];
 /* ===== 1 · zero cache: recalcula custos a partir dos insumos atuais e grava no banco ===== */
 let xBusy=false,xQuiet=0,xGoAt=0;const xLast={};
 async function xSet(tb,id,k,val,cur){if(Math.abs(val-num(cur))<=1e-6||xLast[tb+id+k]===val)return;xLast[tb+id+k]=val;xQuiet=Date.now()+4000;await sb.from(tb).update({[k]:val}).eq('id',id)}
-const isBase=p=>/^base/i.test((p.categoria||'').trim()),isMir=i=>/\(base\)$/.test(i?.nome||'');
+const getRG=()=>{try{return JSON.parse(CFG.rend_g||localStorage.getItem('rend_g')||'{}')}catch{return{}}};
+const isBase=p=>{const m=getRG()[p.id];return m?m==='g':/^base/i.test((p.categoria||'').trim())},cBase=p=>num(p.custo)+num(p.custo_extra),isMir=i=>/\(base\)$/.test(i?.nome||'');
 /* receita "Base" (ex.: massa de brigadeiro) vira um ingrediente em gramas, com custo proporcional ao que cada receita usa */
 async function xBase(p,tot,c,I,Im,mk){
  const nome=p.nome+' (base)',rend=num(p.rendimento)||1,m=I.find(i=>i.nome===nome);if(!(tot>0))return;
@@ -697,9 +698,10 @@ async function xSync(){
   for(const p of [...P].sort((a,b)=>isBase(b)-isBase(a))){
    const tot=F.filter(f=>f.produto_id===p.id).reduce((a,f)=>{const i=Im.get(f.insumo_id);if(!i)return a;const q=convX(f.quantidade,f.unidade||i.unidade,i);return q==null?a:a+(usoUma(i.id)?Math.ceil(q/(num(i.qtd_embalagem)||1)-1e-9)*num(i.preco_embalagem):q*num(i.custo_unit))},0);
    const c=Math.round(tot/(num(p.rendimento)||1)*1e6)/1e6;
-   await xSet('produtos',p.id,'custo',c,p.custo);await xBase(p,tot,c,I,Im,isBase(p));
+   await xSet('produtos',p.id,'custo',c,p.custo);let ex=num(p.custo_extra);
    if(['embalagem_total','tempo_min','tempos'].some(k=>p[k]!=null)){const ce=xExtra(p);
-    await xSet('produtos',p.id,'custo_extra',ce,p.custo_extra)}}
+    await xSet('produtos',p.id,'custo_extra',ce,p.custo_extra);ex=ce}
+   await xBase(p,(c+ex)*(num(p.rendimento)||1),c+ex,I,Im,isBase(p))}
  }catch(e){}finally{xBusy=false}}
 
 function xLive(){
@@ -1565,15 +1567,20 @@ async function orcView(){
 <script>
 /* rótulos e atualização da receita Base */
 {const f=T.produtos.f,c=f.find(x=>x[0]==='categoria'),r=f.find(x=>x[0]==='rendimento');
- if(c)c[1]='Categoria (toda receita pode ser usada em outra; "Base" = medida em gramas)';
- if(r)r[1]='Rende quantas unidades? (categoria Base: quantas gramas rende)'}
+ if(r){r[1]='Rende quanto?';if(!f.some(x=>x[0]==='rend_tipo'))f.splice(f.indexOf(r)+1,0,['rend_tipo','Rende em','select',[['un','unidades'],['g','gramas']],'nolist'])}
+ T.produtos.virt=[...(T.produtos.virt||[]),'rend_tipo'];
+ T.produtos.after=async(v,row)=>{const M=getRG();M[row.id]=v.rend_tipo==='g'?'g':'un';CFG.rend_g=JSON.stringify(M);try{localStorage.setItem('rend_g',CFG.rend_g)}catch{}
+  const {error}=await sb.from('configuracoes').upsert([{chave:'rend_g',valor:CFG.rend_g}]);if(error)toast('Medida salva só neste aparelho','bad')}
+ const prevE=editRow;editRow=(tb,r,pre)=>tb==='produtos'?prevE(tb,r,{rend_tipo:r&&isBase(r)?'g':'un',...pre}):prevE(tb,r,pre)}
+new MutationObserver(()=>{const g=document.querySelector('#fm [name=rend_tipo]')?.value==='g',fm=document.querySelector('#fm');if(!fm)return;
+ fm.querySelectorAll('#calc .cpr span').forEach(x=>{const t=x.textContent;const n=g?t.replace('por unidade','por grama'):t.replace('por grama','por unidade');if(n!==t)x.textContent=n})}).observe(document.getElementById('dr'),{childList:true,subtree:true,characterData:true});
 document.addEventListener('submit',e=>{if(e.target.id==='fm')setTimeout(()=>{try{xSync()}catch(_){}},1800)});
 </script>
 <script>
 /* botão "Usar receita base" dentro da receita: pergunta quanto você usou e calcula o custo */
 {const mo=new MutationObserver(()=>{const fm=document.querySelector('#fm');if(!fm||fm.querySelector('#bsBtn'))return;
   const add=fm.querySelector('[data-add="ficha"]');if(!add||!fm.querySelector('[name=rendimento]'))return;
-  add.insertAdjacentHTML('afterend',`<button type=button class=btn-o id=bsBtn style="margin:0 0 0 6px">${ic('cake',16)} Usar receita pronta (base)</button><div id=bsP></div>`)});
+  add.insertAdjacentHTML('afterend',`<button type=button class=btn-o id=bsBtn style="margin:0 0 0 6px">${ic('cake',16)} Usar outra receita</button><div id=bsP></div>`)});
  mo.observe(document.getElementById('dr'),{childList:true,subtree:true})}
 document.addEventListener('click',async e=>{
  if(e.target.closest('#bsNo')){const P=$('#bsP');if(P)P.innerHTML='';return}
@@ -1584,24 +1591,24 @@ document.addEventListener('click',async e=>{
   const cur=(fm.querySelector('[name=nome]')?.value||'').trim(),L=all_.filter(p=>p.ativo!==false&&p.nome!==cur).sort((a,c)=>(isBase(c)-isBase(a))||a.nome.localeCompare(c.nome));
   if(!L.length)return toast('Cadastre primeiro a receita da massa (ex.: massa de brigadeiro).','bad');
   P._L=L;
-  P.innerHTML=`<div class=note style="margin-top:10px"><b>Usar uma receita pronta como ingrediente</b>
+  P.innerHTML=`<div class=note style="margin-top:10px"><b>Usar outra receita</b>
    <div class=fl style="margin-top:8px"><label>Qual receita?</label><select id=bsS>${L.map(p=>`<option value="${p.id}">${esc(p.nome)}</option>`).join('')}</select></div>
-   <label>Quanto você usou <b>no total</b> nesta receita?</label>
+   <label>Quanto você usou (total)</label>
    <div style="display:flex;gap:6px"><input id=bsQ type=number step=any min=0 inputmode=decimal placeholder="ex.: 200" style="flex:1"><select id=bsU style="width:104px"></select></div>
    <p class=hint id=bsH></p>
    <div style="display:flex;gap:8px;margin-top:10px"><button type=button class=btn id=bsOk>Adicionar</button><button type=button class=btn-o id=bsNo>Cancelar</button></div></div>`;
   const upd=(ev)=>{const p=L.find(x=>x.id==$('#bsS').value),g=isBase(p),U=$('#bsU');
    if(!U.dataset.k||U.dataset.k!==p.id){U.dataset.k=p.id;U.innerHTML=g?'<option value=g>g</option><option value=kg>kg</option>':'<option value=un>unidades</option>'}
-   const q=num($('#bsQ').value)*(U.value==='kg'?1000:1),rend=num(p.rendimento)||1,n=num(fm.querySelector('[name=rendimento]')?.value),use=q*num(p.custo),u=g?'g':'un';
-   $('#bsH').innerHTML=`${esc(p.nome)} rende <b>${fmtN(rend)} ${u}</b> e custa <b>${brl(num(p.custo)*rend)}</b> (${brl4(num(p.custo))} por ${u}).`+(q>0?`<br>Usando ${fmtN(q)} ${u} você gasta <b>${brl(use)}</b>${n>0?` — ${brl4(use/n)} por unidade (a receita rende ${fmtN(n)})`:''}.`:'')+(q>rend?'<br><span style="color:var(--ba)">Atenção: é mais do que essa receita rende.</span>':'')+(num(p.custo)>0?'':'<br><span style="color:var(--ba)">Essa receita ainda está sem custo (falta preço nos ingredientes).</span>')};
+   const q=num($('#bsQ').value)*(U.value==='kg'?1000:1),rend=num(p.rendimento)||1,n=num(fm.querySelector('[name=rendimento]')?.value),use=q*cBase(p),u=g?'g':'un';
+   $('#bsH').innerHTML=q>0?`Custo: <b>${brl(use)}</b>${n>0?` · ${brl4(use/n)} por unidade`:''}`+(q>rend?' <span style="color:var(--ba)">· passa do que a receita rende</span>':''):''};
   P.oninput=P.onchange=upd;upd();$('#bsQ').focus();return}
  if(ok){
   const L=P._L||[],p=L.find(x=>x.id==$('#bsS').value),q=num($('#bsQ').value)*($('#bsU').value==='kg'?1000:1),un=isBase(p)?'g':'un';
   if(!p)return;if(!(q>0))return toast('Informe quanto você usou','bad');
   ok.disabled=true;
   try{
-   const I0=await all('insumos');if(!(num(p.custo)>0))return toast('"'+p.nome+'" está sem custo. Confira se os ingredientes dela têm preço.','bad');
-   const er=await xBase(p,num(p.custo)*(num(p.rendimento)||1),num(p.custo),I0,new Map(I0.map(i=>[i.id,i])),true);if(er)return fail(er);cache.insumos=await all('insumos');
+   const I0=await all('insumos');if(!(cBase(p)>0))return toast('"'+p.nome+'" está sem custo. Confira se os ingredientes dela têm preço.','bad');
+   const er=await xBase(p,cBase(p)*(num(p.rendimento)||1),cBase(p),I0,new Map(I0.map(i=>[i.id,i])),true);if(er)return fail(er);cache.insumos=await all('insumos');
    const m=cache.insumos.find(i=>i.nome===p.nome+' (base)')||I0.find(i=>i.nome===p.nome+' (base)');if(m&&!cache.insumos.includes(m)&&!cache.insumos.some(i=>i.id===m.id))cache.insumos.push(m);
    if(!m)return toast('Não consegui preparar "'+p.nome+'".','bad');
    const box=fm.querySelector('[data-l="ficha"]');let ln=[...box.querySelectorAll('.ln')].find(l=>!l.querySelector('[name=insumo_id]').value);
@@ -1617,9 +1624,9 @@ const bsPrep=async nome=>{
  const P=(await all('produtos')).filter(p=>p.ativo!==false),I=await all('insumos');
  const base=nome.replace(/\s*\(base\)\s*$/i,'').trim(),p=P.find(x=>nm(x.nome)===nm(base));
  if(!p)return null;
- if(!(num(p.custo)>0)){toast('"'+p.nome+'" está sem custo. Confira se os ingredientes dela têm preço.','bad');return null}
+ if(!(cBase(p)>0)){toast('"'+p.nome+'" está sem custo. Confira se os ingredientes dela têm preço.','bad');return null}
  let m=I.find(i=>i.nome===p.nome+' (base)');
- const er=await xBase(p,num(p.custo)*(num(p.rendimento)||1),num(p.custo),I,new Map(I.map(i=>[i.id,i])),true);if(er){fail(er);return null}
+ const er=await xBase(p,cBase(p)*(num(p.rendimento)||1),cBase(p),I,new Map(I.map(i=>[i.id,i])),true);if(er){fail(er);return null}
  cache.insumos=await all('insumos');m=cache.insumos.find(i=>i.nome===p.nome+' (base)')||I.find(i=>i.nome===p.nome+' (base)');
  if(m&&!cache.insumos.some(i=>i.id===m.id))cache.insumos.push(m);return m};
 {const fill=()=>{const fm=document.querySelector('#fm');if(!fm||!fm.querySelector('[name=rendimento]'))return;const dl=document.getElementById('dl_insumos');if(!dl||dl.dataset.rc)return;dl.dataset.rc=1;
@@ -1631,7 +1638,7 @@ document.addEventListener('change',async e=>{
  const v=inp.value.trim();if((cache.insumos||[]).some(i=>i.nome===v))return;
  const m=await bsPrep(v);if(!m)return;
  inp.value=m.nome;const ln=inp.closest('.ln'),q=ln.querySelector('[name=quantidade]');
- document.querySelector('#fm').dispatchEvent(new Event('input',{bubbles:true}));toast('Receita pronta para usar: informe quanto usou');q&&q.focus()});
+ document.querySelector('#fm').dispatchEvent(new Event('input',{bubbles:true}));q&&q.focus()});
 </script>
 <style id="iphone-fix">
 /* ===== AJUSTE IPHONE: tela fixa, sem balançar, sem zoom ===== */
@@ -1668,4 +1675,92 @@ body.dr-open #dr{visibility:visible;transition:transform .25s,visibility 0s}
  #aiM{overscroll-behavior:contain}
 }
 </style>
+<script>
+/* ===== PRECIFICAÇÃO COERENTE: perda no preparo, custo por g/kg, peso da unidade, markup ===== */
+const jsonCfg=k=>{try{return JSON.parse(CFG[k]||localStorage.getItem(k)||'{}')}catch{return{}}};
+async function saveJsonCfg(k,o){CFG[k]=JSON.stringify(o);try{localStorage.setItem(k,CFG[k])}catch{}
+ const {error}=await sb.from('configuracoes').upsert([{chave:k,valor:CFG[k]}]);if(error)toast('Salvo só neste aparelho','bad')}
+const getPerdaMap=()=>jsonCfg('perdas'),getPesoMap=()=>jsonCfg('peso_un');
+const perdaPct=id=>Math.min(90,Math.max(0,num(getPerdaMap()[id])));
+const perdaDe=id=>perdaPct(id)/100;
+const pesoUn=p=>isBase(p)?1:num(getPesoMap()[p.id]);   // gramas de 1 unidade pronta (receita "Base" já rende em g)
+async function setPerda(id,v){const M=getPerdaMap();if(num(v)>0)M[id]=Math.min(90,num(v));else delete M[id];await saveJsonCfg('perdas',M)}
+async function setPesoUn(id,v){const M=getPesoMap();if(num(v)>0)M[id]=num(v);else delete M[id];await saveJsonCfg('peso_un',M)}
+/* custo de uma linha da receita: quantidade (convertida p/ a unidade de compra) × custo unitário ÷ (1 − perda).
+   Insumo de "uso único" (lata, caixa) cobra a embalagem inteira. */
+const linhaCusto=(l,i)=>{const q=convX(l.quantidade,l.unidade||i.unidade,i);if(q==null)return null;
+ return usoUma(i.id)?Math.ceil(q/(num(i.qtd_embalagem)||1)-1e-9)*num(i.preco_embalagem):q*num(i.custo_unit)/(1-perdaDe(i.id))};
+
+/* ---- Insumos: formulário e tabela ---- */
+{const f=T.insumos.f;
+ f.find(x=>x[0]==='qtd_embalagem')[1]='Quantidade que veio na embalagem (na unidade escolhida acima)';
+ f.find(x=>x[0]==='preco_embalagem')[1]='Quanto paguei por essa embalagem (R$)';
+ f.splice(f.findIndex(x=>x[0]==='calc'),0,['perda','Perda no preparo (%) — casca, sobra, evaporação. Deixe 0 se não houver','number',,'nolist']);
+ T.insumos.virt=['uso','perda'];
+ const a0=T.insumos.after;T.insumos.after=async(v,row)=>{await a0(v,row);await setPerda(row.id,v.perda)};
+ T.insumos.fmt.custo_unit=r=>{if(!num(r.custo_unit))return '<span class="bd warn">Sem preço</span>';const b=baseCusto(r),pd=perdaPct(r.id),
+  kg=['g','kg','L','ml'].includes(r.unidade)?` · <small class=mute>${brl(b.v*1000)}/${b.u==='g'?'kg':'L'}</small>`:'';
+  return `${brl4(b.v)} <small class=mute>/${b.u}</small>${kg}${pd>0?` <span class="bd warn" title="Perda no preparo">perda ${fmtN(pd)}%</span>`:''}`};
+ T.insumos.live=insLive2}
+function insLive2(fm){
+ const v=collect(fm,T.insumos.f.filter(f=>!(f[4]||'').includes('ro'))),el=fm.querySelector('#calc');if(!el)return;
+ const q=num(v.qtd_embalagem),pr=num(v.preco_embalagem),u=v.unidade,pd=Math.min(90,num(v.perda))/100;
+ if(!(q>0))return setHtml(el,'<span class=mute>Informe quanto veio na embalagem e quanto você pagou para ver o custo.</span>');
+ const cu=pr/q,b=baseCusto({custo_unit:cu,unidade:u}),ef=b.v/(1-pd),fam=FAM[u],big=fam==='peso'?'kg':fam==='volume'?'L':null;
+ setHtml(el,`<div class=cpr><span>Você pagou</span><b>${brl(pr)} por ${fmtN(q)} ${u}</b></div>`
+  +(big?`<div class=cpr><span>Custo por ${big}</span><b>${brl(b.v*1000)}</b></div>`:'')
+  +`<div class="cpr big"><span>Custo por ${b.u}</span><b>${brl4(b.v)}</b></div>`
+  +(pd>0?`<div class=cpr><span>Custo real por ${b.u} (descontando ${fmtN(pd*100)}% de perda)</span><b>${brl4(ef)}</b></div>`:'')
+  +(u==='un'?'':'<p class=hint>Nas receitas você pode usar g, kg, ml ou L — o sistema converte sozinho.</p>'))}
+
+/* ---- Receita: custo de cada ingrediente, custo por g/100 g/kg e peso da unidade ---- */
+{const f=T.produtos.f,i=f.findIndex(x=>x[0]==='rend_tipo');
+ if(!f.some(x=>x[0]==='peso_un'))f.splice(i+1,0,['peso_un','Peso de 1 unidade pronta (g) — opcional, para calcular custo e preço por kg','number',,'nolist']);
+ T.produtos.virt=[...new Set([...(T.produtos.virt||[]),'peso_un'])];
+ const a0=T.produtos.after;T.produtos.after=async(v,row)=>{await a0(v,row);await setPesoUn(row.id,v.peso_un)};
+ T.produtos.live=recLive2}
+{const e0=editRow;editRow=(tb,r,pre)=>tb==='produtos'?e0(tb,r,{peso_un:r?(num(getPesoMap()[r.id])||''):'',...pre}):tb==='insumos'?e0(tb,r,{perda:r?(perdaPct(r.id)||''):'',...pre}):e0(tb,r,pre)}
+function recLive2(fm){
+ fixUnits(fm);
+ const v=collect(fm,T.produtos.f.filter(f=>!(f[4]||'').includes('ro'))),I=cache.insumos||[],el=fm.querySelector('#calc');if(!el)return;
+ let tot=0;const sem=[],mis=[],det=[];
+ for(const l of v.ficha){const i=I.find(x=>x.id===l.insumo_id);if(!i)continue;if(!num(i.custo_unit))sem.push(i.nome);
+  const c=linhaCusto(l,i);if(c==null){mis.push([i,l.unidade||i.unidade]);continue}tot+=c;det.push([i,l,c])}
+ const g=v.rend_tipo==='g',r=num(v.rendimento)>0?num(v.rendimento):1,pu=g?1:num(v.peso_un),kgTot=pu>0?r*pu:0;
+ setHtml(el,(det.length?`<div style="margin-bottom:8px">${det.map(([i,l,c])=>`<div class=cpr><span>${esc(i.nome)} <small class=mute>${fmtN(l.quantidade)} ${l.unidade||i.unidade}${perdaPct(i.id)?` · perda ${fmtN(perdaPct(i.id))}%`:''}</small></span><b>${brl4(c)} <small class=mute>${tot>0?Math.round(c/tot*100):0}%</small></b></div>`).join('')}</div>`:'')
+  +`<div class=cpr><span>Custo dos ingredientes (receita inteira)</span><b>${brl(tot)}</b></div>`
+  +`<div class="cpr big"><span>Custo ${g?'por grama':'por unidade'}</span><b>${brl4(tot/r)}</b></div>`
+  +(kgTot>0?`<div class=cpr><span>Peso total da receita</span><b>${fmtN(Math.round(kgTot))} g</b></div><div class=cpr><span>Custo por 100 g</span><b>${brl4(tot/kgTot*100)}</b></div><div class=cpr><span>Custo por kg</span><b>${brl(tot/kgTot*1000)}</b></div>`:'')
+  +'<p class=hint>Embalagem, tempo de trabalho e preço de venda ficam na aba Precificação.</p>'
+  +mis.filter((m,k)=>mis.findIndex(x=>x[0].id===m[0].id)===k).map(([i,u])=>eqBox(i,u)).join('')
+  +(v.__bad?.length?`<p class=hint style="color:var(--ba)">Ingrediente não encontrado: ${esc([...new Set(v.__bad)].join(', '))}. Cadastre em Insumos primeiro.</p>`:'')
+  +(sem.length?`<p class=hint style="color:var(--ba)">Sem preço cadastrado: ${esc([...new Set(sem)].join(', '))}. O custo está incompleto.</p>`:''))}
+
+/* ---- Sincronização de custos (usa perda) ---- */
+async function xSync(){
+ if(xBusy||!canW('produtos')&&!canW('insumos'))return;xBusy=true;
+ try{
+  const [I,P,F,CC]=await Promise.all([all('insumos'),all('produtos'),all('ficha_tecnica'),all('configuracoes')]);
+  CFG={...CFG,...Object.fromEntries(CC.map(x=>[x.chave,x.valor]))};
+  for(const i of I){if(num(i.qtd_embalagem)>0&&num(i.preco_embalagem)>0)await xSet('insumos',i.id,'custo_unit',num(i.preco_embalagem)/num(i.qtd_embalagem),i.custo_unit)}
+  const Im=new Map(I.map(i=>[i.id,i]));
+  for(const p of [...P].sort((a,b)=>isBase(b)-isBase(a))){
+   const tot=F.filter(f=>f.produto_id===p.id).reduce((a,f)=>{const i=Im.get(f.insumo_id);if(!i)return a;const c=linhaCusto(f,i);return c==null?a:a+c},0);
+   const c=Math.round(tot/(num(p.rendimento)||1)*1e6)/1e6;
+   await xSet('produtos',p.id,'custo',c,p.custo);let ex=num(p.custo_extra);
+   if(['embalagem_total','tempo_min','tempos'].some(k=>p[k]!=null)){const ce=xExtra(p);await xSet('produtos',p.id,'custo_extra',ce,p.custo_extra);ex=ce}
+   await xBase(p,(c+ex)*(num(p.rendimento)||1),c+ex,I,Im,isBase(p))}
+ }catch(e){}finally{xBusy=false}}
+
+/* ---- Precificação: cartões com markup e preço/custo por kg ---- */
+{const xPC0=xPC;xPC=(p,i,w)=>{let h=xPC0(p,i,w);const c=cT(p),pr=num(p.preco),r=num(p.rendimento)||1,pu=pesoUn(p);if(!(c>0))return h;
+  const X=(a,b)=>`<div><small>${a}</small><b>${b}</b></div>`,
+   ex=X('Markup (preço ÷ custo)',pr>0?fmtN(Math.round(pr/c*100)/100)+'×':'—')+X('Custo da receita inteira',brl(c*r))
+    +(pu>0?X('Custo por kg',brl(c/pu*1000))+X('Preço por kg',pr>0?brl(pr/pu*1000):'—')+X('Peso de 1 unidade',fmtN(pu)+' g'):'');
+  const k=h.indexOf('<div class=rc-a'),at=k>=0?k:h.lastIndexOf('</article>');
+  return h.slice(0,at)+`<div class=pcx>${ex}</div>`+h.slice(at)}}
+{const xPT0=precosTab;precosTab=async()=>{await xPT0();const pv=$('#pv');if(pv&&PL.tab==='normal'&&!$('#pxn'))pv.insertAdjacentHTML('afterbegin',
+ `<div class=note id=pxn><b>Como o preço é montado</b><br>① <b>Ingredientes</b> = quantidade × custo por g/ml/un do insumo (÷ (1 − perda), se houver) · ② + embalagem, seu trabalho, gás, energia e água · ③ + custos fixos rateados = <b>custo total por unidade</b>.<br><b>Preço = custo ÷ (1 − lucro% − taxas%)</b>. O lucro % é sobre o preço de venda; o markup é o preço ÷ custo. Para ver custo e preço por kg, informe o peso de 1 unidade pronta na receita.</div>`)}}
+{const st=document.createElement('style');st.textContent=`.pcx{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--bd)}.pcx small{display:block;color:var(--mu);font-size:11.5px}.pcx b{font-size:15px}`;document.head.append(st)}
+</script>
 </body></html>
