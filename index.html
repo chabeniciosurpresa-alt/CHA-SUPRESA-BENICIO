@@ -706,7 +706,7 @@ async function xSync(){
 
 function xLive(){
  if(window.__rt)return;let t;
- const fire=()=>{clearTimeout(t);t=setTimeout(async()=>{if(!me)return;cache={};window.xDirty=1;if(Date.now()<xQuiet||Date.now()-xGoAt<2000)return;
+ const fire=()=>{clearTimeout(t);t=setTimeout(async()=>{if(!me)return;window.xDirty=1;if(Date.now()<xQuiet||Date.now()-xGoAt<2000)return;
   if(document.body.classList.contains('dr-open')){cache.insumos=await all('insumos');$('#fm')?.dispatchEvent(new Event('input',{bubbles:true}));return}
   if(document.activeElement?.closest?.('#main')&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
   window.__soft=1;go(route)},500)};
@@ -1598,7 +1598,7 @@ document.addEventListener('click',async e=>{
    <div style="display:flex;gap:8px;margin-top:10px"><button type=button class=btn id=bsOk>Adicionar</button><button type=button class=btn-o id=bsNo>Cancelar</button></div></div>`;
   const upd=(ev)=>{const p=L.find(x=>x.id==$('#bsS').value),g=isBase(p),U=$('#bsU');
    if(!U.dataset.k||U.dataset.k!==p.id){U.dataset.k=p.id;U.innerHTML=g?'<option value=g>g</option><option value=kg>kg</option>':'<option value=un>unidades</option>'}
-   const q=num($('#bsQ').value)*(U.value==='kg'?1000:1),rend=num(p.rendimento)||1,n=num(fm.querySelector('[name=rendimento]')?.value),use=q*cBase(p),u=g?'g':'un';
+   const q=num($('#bsQ').value)*(U.value==='kg'?1000:1),rend=num(p.rendimento)||1,n=num(fm.querySelector('[name=rendimento]')?.value),use=q*subCusto(p,num(p.custo)),u=g?'g':'un';
    $('#bsH').innerHTML=q>0?`Custo: <b>${brl(use)}</b>${n>0?` · ${brl4(use/n)} por unidade`:''}`+(q>rend?' <span style="color:var(--ba)">· passa do que a receita rende</span>':''):''};
   P.oninput=P.onchange=upd;upd();$('#bsQ').focus();return}
  if(ok){
@@ -1606,8 +1606,8 @@ document.addEventListener('click',async e=>{
   if(!p)return;if(!(q>0))return toast('Informe quanto você usou','bad');
   ok.disabled=true;
   try{
-   const I0=await all('insumos');if(!(cBase(p)>0))return toast('"'+p.nome+'" está sem custo. Confira se os ingredientes dela têm preço.','bad');
-   const er=await xBase(p,cBase(p)*(num(p.rendimento)||1),cBase(p),I0,new Map(I0.map(i=>[i.id,i])),true);if(er)return fail(er);cache.insumos=await all('insumos');
+   const I0=await all('insumos');if(!(subCusto(p,num(p.custo))>0))return toast('"'+p.nome+'" está sem custo. Confira se os ingredientes dela têm preço.','bad');
+   const er=await xBase(p,subCusto(p,num(p.custo))*(num(p.rendimento)||1),subCusto(p,num(p.custo)),I0,new Map(I0.map(i=>[i.id,i])),true);if(er)return fail(er);cache.insumos=await all('insumos');
    const m=cache.insumos.find(i=>i.nome===p.nome+' (base)')||I0.find(i=>i.nome===p.nome+' (base)');if(m&&!cache.insumos.includes(m)&&!cache.insumos.some(i=>i.id===m.id))cache.insumos.push(m);
    if(!m)return toast('Não consegui preparar "'+p.nome+'".','bad');
    const box=fm.querySelector('[data-l="ficha"]');let ln=[...box.querySelectorAll('.ln')].find(l=>!l.querySelector('[name=insumo_id]').value);
@@ -1623,9 +1623,9 @@ const bsPrep=async nome=>{
  const P=(await all('produtos')).filter(p=>p.ativo!==false),I=await all('insumos');
  const base=nome.replace(/\s*\(base\)\s*$/i,'').trim(),p=P.find(x=>nm(x.nome)===nm(base));
  if(!p)return null;
- if(!(cBase(p)>0)){toast('"'+p.nome+'" está sem custo. Confira se os ingredientes dela têm preço.','bad');return null}
+ if(!(subCusto(p,num(p.custo))>0)){toast('"'+p.nome+'" está sem custo. Confira se os ingredientes dela têm preço.','bad');return null}
  let m=I.find(i=>i.nome===p.nome+' (base)');
- const er=await xBase(p,cBase(p)*(num(p.rendimento)||1),cBase(p),I,new Map(I.map(i=>[i.id,i])),true);if(er){fail(er);return null}
+ const er=await xBase(p,subCusto(p,num(p.custo))*(num(p.rendimento)||1),subCusto(p,num(p.custo)),I,new Map(I.map(i=>[i.id,i])),true);if(er){fail(er);return null}
  cache.insumos=await all('insumos');m=cache.insumos.find(i=>i.nome===p.nome+' (base)')||I.find(i=>i.nome===p.nome+' (base)');
  if(m&&!cache.insumos.some(i=>i.id===m.id))cache.insumos.push(m);return m};
 {const fill=()=>{const fm=document.querySelector('#fm');if(!fm||!fm.querySelector('[name=rendimento]'))return;const dl=document.getElementById('dl_insumos');if(!dl||dl.dataset.rc)return;dl.dataset.rc=1;
@@ -1734,20 +1734,24 @@ function recLive2(fm){
   +(v.__bad?.length?`<p class=hint style="color:var(--ba)">Ingrediente não encontrado: ${esc([...new Set(v.__bad)].join(', '))}. Cadastre em Insumos primeiro.</p>`:'')
   +(sem.length?`<p class=hint style="color:var(--ba)">Sem preço cadastrado: ${esc([...new Set(sem)].join(', '))}. O custo está incompleto.</p>`:''))}
 
-/* ---- Sincronização de custos (usa perda) ---- */
+/* ---- Sincronização de custos (usa perda; receita dentro de receita calcula na ordem certa) ---- */
+const subCusto=(p,c)=>{if(p.embalagem_total==null&&p.tempo_min==null&&p.tempos==null)return c+num(p.custo_extra);const q=xParts(p);return c+(q.trab+q.gas+q.luz+q.agua)/(num(p.rendimento)||1)};
 async function xSync(){
  if(xBusy||!canW('produtos')&&!canW('insumos'))return;xBusy=true;
  try{
   const [I,P,F,CC]=await Promise.all([all('insumos'),all('produtos'),all('ficha_tecnica'),all('configuracoes')]);
   CFG={...CFG,...Object.fromEntries(CC.map(x=>[x.chave,x.valor]))};
   for(const i of I){if(num(i.qtd_embalagem)>0&&num(i.preco_embalagem)>0)await xSet('insumos',i.id,'custo_unit',num(i.preco_embalagem)/num(i.qtd_embalagem),i.custo_unit)}
-  const Im=new Map(I.map(i=>[i.id,i]));
-  for(const p of [...P].sort((a,b)=>isBase(b)-isBase(a))){
+  const Im=new Map(I.map(i=>[i.id,i])),byName=new Map(P.map(p=>[p.nome,p])),done=new Set(),busy=new Set();
+  const run=async p=>{if(done.has(p.id)||busy.has(p.id))return;busy.add(p.id);
+   for(const f of F.filter(f=>f.produto_id===p.id)){const i=Im.get(f.insumo_id);if(i&&isMir(i)){const q=byName.get(i.nome.replace(/\s*\(base\)$/,''));if(q&&q.id!==p.id)await run(q)}}
    const tot=F.filter(f=>f.produto_id===p.id).reduce((a,f)=>{const i=Im.get(f.insumo_id);if(!i)return a;const c=linhaCusto(f,i);return c==null?a:a+c},0);
    const c=Math.round(tot/(num(p.rendimento)||1)*1e6)/1e6;
-   await xSet('produtos',p.id,'custo',c,p.custo);let ex=num(p.custo_extra);
-   if(['embalagem_total','tempo_min','tempos'].some(k=>p[k]!=null)){const ce=xExtra(p);await xSet('produtos',p.id,'custo_extra',ce,p.custo_extra);ex=ce}
-   await xBase(p,(c+ex)*(num(p.rendimento)||1),c+ex,I,Im,isBase(p))}
+   await xSet('produtos',p.id,'custo',c,p.custo);p.custo=c;
+   if(['embalagem_total','tempo_min','tempos'].some(k=>p[k]!=null)){const ce=xExtra(p);await xSet('produtos',p.id,'custo_extra',ce,p.custo_extra);p.custo_extra=ce}
+   const cs=subCusto(p,c);await xBase(p,cs*(num(p.rendimento)||1),cs,I,Im,isBase(p));
+   busy.delete(p.id);done.add(p.id)};
+  for(const p of P)await run(p);
  }catch(e){}finally{xBusy=false}}
 
 /* ---- Precificação: cartões com markup e preço/custo por kg ---- */
@@ -1779,6 +1783,7 @@ async function xSync(){
  .kpi.kart:hover .art{transform:none!important}
  .kpi.kart{animation:none!important}
 }
+#fm #calc{position:sticky;bottom:0;z-index:3;max-height:42vh;overflow:auto;box-shadow:0 -10px 18px -10px #2a1d1d33}
 /* atualização ao vivo sem animar de novo */
 body.soft-r *{animation:none!important}
 </style>
