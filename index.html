@@ -214,8 +214,13 @@ const custoIng=(p,F,I2,adj=()=>1)=>F.filter(f=>f.produto_id===p.id).reduce((a,f)
 const FP=['Pix','Dinheiro','Débito','Crédito'];
 
 /* ===== digitar em vez de selecionar: campos "ref" viram texto com sugestões ===== */
-const nm=s=>String(s||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-const fnd=(t,s)=>nm(s)?(cache[t]||[]).find(x=>nm(x.nome)===nm(s)):null;
+const nm=s=>String(s||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
+const fnd=(t,s)=>{const q=nm(s);if(!q)return null;const L=(cache[t]||[]).filter(x=>x.nome),A=L.filter(x=>x.ativo!==false);
+ let r=L.find(x=>nm(x.nome)===q);if(r)return r;
+ let c=A.filter(x=>nm(x.nome).startsWith(q));if(c.length===1)return c[0];
+ c=A.filter(x=>nm(x.nome).includes(q));if(c.length===1)return c[0];
+ c=A.filter(x=>q.includes(nm(x.nome)));if(c.length===1)return c[0];
+ const w=q.split(' ').filter(Boolean);c=A.filter(x=>w.every(k=>nm(x.nome).includes(k)));return c.length===1?c[0]:null};
 function rid(t,s,o){const x=fnd(t,s);if(!x&&nm(s))(o.__bad=o.__bad||[]).push(String(s).trim());return x?x.id:null}
 const dls=()=>Object.keys(cache).filter(t=>Array.isArray(cache[t])).map(t=>`<datalist id="dl_${t}">${cache[t].filter(x=>x.ativo!==false&&x.nome).map(x=>`<option value="${esc(x.nome)}">`).join('')}</datalist>`).join('');
 
@@ -377,7 +382,7 @@ async function mod(r){
  $('#main').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tabSel[r]=b.dataset.t;mod(r)});
  await list(t,$('#lst'))}
 const refsOf=d=>d.f.flatMap(f=>f[2]==='ref'?[f[3][0]]:f[2]==='lines'?f[3].cols.filter(c=>c[2]==='ref').map(c=>c[3][0]):[]);
-async function loadRefs(d){for(const t of new Set(refsOf(d)))if(!cache[t])cache[t]=await all(t)}
+async function loadRefs(d){for(const t of new Set(refsOf(d)))if(!cache[t]?.length)cache[t]=await all(t)}
 const refName=(o,id)=>(cache[o[0]]||[]).find(x=>x.id===id)?.[o[1]]||'—';
 function cell(d,f,r){const [k,,t,o]=f,v=r[k];
  if(d.fmt?.[k])return d.fmt[k](r);if(v==null||v==='')return '<span class=mute>—</span>';
@@ -438,7 +443,8 @@ function form({title,fields,vals={},save,btn='Salvar',foot='',onInput}){
  fm.addEventListener('click',e=>{const a=e.target.closest('[data-add]');
   if(a){const f=fields.find(x=>x[0]===a.dataset.add);fm.querySelector(`[data-l="${f[0]}"]`).insertAdjacentHTML('beforeend',ln(f,{...(f[3].def||{})}));return}
   const r=e.target.closest('[data-rm]');if(r){const b=r.closest('.lines');if(b.children.length>1)r.closest('.ln').remove();else r.closest('.ln').querySelectorAll('input,select').forEach(x=>x.value='');onInput?.(fm)}});
- fm.onsubmit=async e=>{e.preventDefault();const v=collect(fm,fields);
+ fm.onsubmit=async e=>{e.preventDefault();let v=collect(fm,fields);
+  if(v.__bad?.length){for(const t of new Set(refsOf({f:fields}))){const r0=await all(t);if(r0.length)cache[t]=r0}v=collect(fm,fields)}
   if(v.__bad?.length)return toast('Não encontrei: '+[...new Set(v.__bad)].join(', ')+'. Escolha um nome da lista que aparece ao digitar, ou cadastre o item antes.','bad');delete v.__bad;
   for(const f of fields)if((f[4]||'').includes('req')&&(v[f[0]]==null||v[f[0]]===''))return toast(f[1]+' é obrigatório','bad');
   const b=$('#ds');b.disabled=true;const ok=await save(v);b.disabled=false;if(ok){close();toast('Salvo com sucesso');cache={};go(route)}}}
@@ -707,7 +713,7 @@ async function xSync(){
 function xLive(){
  if(window.__rt)return;let t;
  const fire=()=>{clearTimeout(t);t=setTimeout(async()=>{if(!me)return;window.xDirty=1;if(Date.now()<xQuiet||Date.now()-xGoAt<2000)return;
-  if(document.body.classList.contains('dr-open')){cache.insumos=await all('insumos');$('#fm')?.dispatchEvent(new Event('input',{bubbles:true}));return}
+  if(document.body.classList.contains('dr-open')){const r0=await all('insumos');if(r0.length)cache.insumos=r0;$('#fm')?.dispatchEvent(new Event('input',{bubbles:true}));return}
   if(document.activeElement?.closest?.('#main')&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
   window.__soft=1;go(route)},500)};
  window.__rt=sb.channel('analu-live').on('postgres_changes',{event:'*',schema:'public'},fire).subscribe();
@@ -1697,9 +1703,8 @@ const linhaCusto=(l,i)=>{const q=convX(l.quantidade,l.unidade||i.unidade,i);if(q
  f.splice(f.findIndex(x=>x[0]==='calc'),0,['perda','Perda no preparo (%)','number',,'nolist']);
  T.insumos.virt=['uso','perda'];
  const a0=T.insumos.after;T.insumos.after=async(v,row)=>{await a0(v,row);await setPerda(row.id,v.perda)};
- T.insumos.fmt.custo_unit=r=>{if(!num(r.custo_unit))return '<span class="bd warn">Sem preço</span>';const b=baseCusto(r),pd=perdaPct(r.id),
-  kg=['g','kg','L','ml'].includes(r.unidade)?` · <small class=mute>${brl(b.v*1000)}/${b.u==='g'?'kg':'L'}</small>`:'';
-  return `${brl4(b.v)} <small class=mute>/${b.u}</small>${kg}${pd>0?` <span class="bd warn" title="Perda no preparo">perda ${fmtN(pd)}%</span>`:''}`};
+ T.insumos.fmt.custo_unit=r=>{if(!num(r.custo_unit))return '<span class="bd warn">Sem preço</span>';const b=baseCusto(r),pd=perdaPct(r.id);
+  return `${brl4(b.v)} <small class=mute>/${b.u}</small>${pd>0?` <span class="bd warn" title="Perda no preparo">perda ${fmtN(pd)}%</span>`:''}`};
  T.insumos.live=insLive2}
 function insLive2(fm){
  const v=collect(fm,T.insumos.f.filter(f=>!(f[4]||'').includes('ro'))),el=fm.querySelector('#calc');if(!el)return;
@@ -1707,29 +1712,23 @@ function insLive2(fm){
  if(!(q>0))return setHtml(el,'<span class=mute>Informe quanto veio na embalagem e quanto você pagou para ver o custo.</span>');
  const cu=pr/q,b=baseCusto({custo_unit:cu,unidade:u}),ef=b.v/(1-pd),fam=FAM[u],big=fam==='peso'?'kg':fam==='volume'?'L':null;
  setHtml(el,`<div class=cpr><span>Você pagou</span><b>${brl(pr)} por ${fmtN(q)} ${u}</b></div>`
-  +(big?`<div class=cpr><span>Custo por ${big}</span><b>${brl(b.v*1000)}</b></div>`:'')
   +`<div class="cpr big"><span>Custo por ${b.u}</span><b>${brl4(b.v)}</b></div>`
   +(pd>0?`<div class=cpr><span>Custo real por ${b.u} (descontando ${fmtN(pd*100)}% de perda)</span><b>${brl4(ef)}</b></div>`:'')
   )}
 
 /* ---- Receita: custo de cada ingrediente, custo por g/100 g/kg e peso da unidade ---- */
-{const f=T.produtos.f,i=f.findIndex(x=>x[0]==='rend_tipo');
- if(!f.some(x=>x[0]==='peso_un'))f.splice(i+1,0,['peso_un','Peso de 1 unidade pronta (g)','number',,'nolist']);
- T.produtos.virt=[...new Set([...(T.produtos.virt||[]),'peso_un'])];
- const a0=T.produtos.after;T.produtos.after=async(v,row)=>{await a0(v,row);await setPesoUn(row.id,v.peso_un)};
- T.produtos.live=recLive2}
-{const e0=editRow;editRow=(tb,r,pre)=>tb==='produtos'?e0(tb,r,{peso_un:r?(num(getPesoMap()[r.id])||''):'',...pre}):tb==='insumos'?e0(tb,r,{perda:r?(perdaPct(r.id)||''):'',...pre}):e0(tb,r,pre)}
+{T.produtos.live=recLive2}
+{const e0=editRow;editRow=(tb,r,pre)=>tb==='insumos'?e0(tb,r,{perda:r?(perdaPct(r.id)||''):'',...pre}):e0(tb,r,pre)}
 function recLive2(fm){
  fixUnits(fm);
  const v=collect(fm,T.produtos.f.filter(f=>!(f[4]||'').includes('ro'))),I=cache.insumos||[],el=fm.querySelector('#calc');if(!el)return;
  let tot=0;const sem=[],mis=[],det=[];
  for(const l of v.ficha){const i=I.find(x=>x.id===l.insumo_id);if(!i)continue;if(!num(i.custo_unit))sem.push(i.nome);
   const c=linhaCusto(l,i);if(c==null){mis.push([i,l.unidade||i.unidade]);continue}tot+=c;det.push([i,l,c])}
- const g=v.rend_tipo==='g',r=num(v.rendimento)>0?num(v.rendimento):1,pu=g?1:num(v.peso_un),kgTot=pu>0?r*pu:0;
+ const g=v.rend_tipo==='g',r=num(v.rendimento)>0?num(v.rendimento):1;
  setHtml(el,(det.length?`<div style="margin-bottom:8px">${det.map(([i,l,c])=>`<div class=cpr><span>${esc(i.nome)} <small class=mute>${fmtN(l.quantidade)} ${l.unidade||i.unidade}${perdaPct(i.id)?` · perda ${fmtN(perdaPct(i.id))}%`:''}</small></span><b>${brl4(c)} <small class=mute>${tot>0?Math.round(c/tot*100):0}%</small></b></div>`).join('')}</div>`:'')
   +`<div class=cpr><span>Custo dos ingredientes (receita inteira)</span><b>${brl(tot)}</b></div>`
   +`<div class="cpr big"><span>Custo ${g?'por grama':'por unidade'}</span><b>${brl4(tot/r)}</b></div>`
-  +(kgTot>0?`<div class=cpr><span>Peso total da receita</span><b>${fmtN(Math.round(kgTot))} g</b></div><div class=cpr><span>Custo por 100 g</span><b>${brl4(tot/kgTot*100)}</b></div><div class=cpr><span>Custo por kg</span><b>${brl(tot/kgTot*1000)}</b></div>`:'')
   +mis.filter((m,k)=>mis.findIndex(x=>x[0].id===m[0].id)===k).map(([i,u])=>eqBox(i,u)).join('')
   +(v.__bad?.length?`<p class=hint style="color:var(--ba)">Ingrediente não encontrado: ${esc([...new Set(v.__bad)].join(', '))}. Cadastre em Insumos primeiro.</p>`:'')
   +(sem.length?`<p class=hint style="color:var(--ba)">Sem preço cadastrado: ${esc([...new Set(sem)].join(', '))}. O custo está incompleto.</p>`:''))}
@@ -1754,14 +1753,6 @@ async function xSync(){
   for(const p of P)await run(p);
  }catch(e){}finally{xBusy=false}}
 
-/* ---- Precificação: cartões com markup e preço/custo por kg ---- */
-{const xPC0=xPC;xPC=(p,i,w)=>{let h=xPC0(p,i,w);const c=cT(p),pr=num(p.preco),r=num(p.rendimento)||1,pu=pesoUn(p);if(!(c>0))return h;
-  const X=(a,b)=>`<div><small>${a}</small><b>${b}</b></div>`,
-   ex=X('Markup (preço ÷ custo)',pr>0?fmtN(Math.round(pr/c*100)/100)+'×':'—')+X('Custo da receita inteira',brl(c*r))
-    +(pu>0?X('Custo por kg',brl(c/pu*1000))+X('Preço por kg',pr>0?brl(pr/pu*1000):'—')+X('Peso de 1 unidade',fmtN(pu)+' g'):'');
-  const k=h.indexOf('<div class=rc-a'),at=k>=0?k:h.lastIndexOf('</article>');
-  return h.slice(0,at)+`<div class=pcx>${ex}</div>`+h.slice(at)}}
-{const st=document.createElement('style');st.textContent=`.pcx{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--bd)}.pcx small{display:block;color:var(--mu);font-size:11.5px}.pcx b{font-size:15px}`;document.head.append(st)}
 </script>
 <style id="perf-fix">
 /* grades nunca mais largas que a tela (era isso que fazia o iPhone "balançar" para o lado) */
@@ -1783,7 +1774,8 @@ async function xSync(){
  .kpi.kart:hover .art{transform:none!important}
  .kpi.kart{animation:none!important}
 }
-#fm #calc.calc-dock{flex:none;margin:0;border:0;border-top:1px solid var(--bd);border-radius:0;background:var(--ps);max-height:34vh;overflow:auto;padding:10px 20px;box-shadow:0 -8px 16px -10px #2a1d1d40}
+#fm #calc.calc-dock{flex:none;margin:0;border:0;border-top:1px solid var(--bd);border-radius:0;background:var(--ps);max-height:26vh;overflow:auto;padding:8px 16px;font-size:12.5px;box-shadow:0 -8px 16px -10px #2a1d1d40}
+body.kb-open #fm #calc.calc-dock{max-height:78px}
 /* atualização ao vivo sem animar de novo */
 body.soft-r *{animation:none!important}
 </style>
@@ -1792,8 +1784,11 @@ body.soft-r *{animation:none!important}
 addEventListener('load',()=>setTimeout(()=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=UnifrakturCook:wght@700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Oswald:wght@400;500&family=Permanent+Marker&family=Rozha+One&display=swap';document.head.append(l)},1200));
 /* resumo de custo preso embaixo da gaveta (entre os campos e os botões), não rola junto */
 {const f0=form;form=function(o){f0(o);const c=document.querySelector('#fm #calc'),df=document.querySelector('#fm .df');if(c&&df){c.classList.add('calc-dock');df.parentNode.insertBefore(c,df)}}}
-/* gaveta acompanha a área visível do iPhone: com o teclado aberto, custo e botões ficam logo acima dele */
-if(window.visualViewport){const vv=visualViewport,fit=()=>{const d=document.getElementById('dr');if(!d)return;if(innerWidth>900){d.style.height=d.style.top=d.style.bottom='';return}d.style.bottom='auto';d.style.top=vv.offsetTop+'px';d.style.height=vv.height+'px'};vv.addEventListener('resize',fit);vv.addEventListener('scroll',fit);addEventListener('orientationchange',fit);fit()}
+/* com o teclado aberto o resumo encolhe para não cobrir os campos */
+document.addEventListener('focusin',e=>{if(e.target.closest&&e.target.closest('#fm')&&/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))document.body.classList.add('kb-open')});
+document.addEventListener('focusout',()=>setTimeout(()=>{if(!/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName||''))document.body.classList.remove('kb-open')},150));
+/* ao digitar parte do nome, completa com o nome cadastrado */
+document.addEventListener('change',e=>{const x=e.target;if(x.matches&&x.matches('#fm input[data-ref]')&&x.value.trim()){const r=fnd(x.dataset.ref,x.value);if(r&&r.nome!==x.value){x.value=r.nome;x.dispatchEvent(new Event('input',{bubbles:true}))}}});
 /* foto do panetone nas receitas desse tema */
 SUG.unshift({k:/panet+one/,nome:'Panetone',img:'https://i.ibb.co/4n7B2rFk/images.jpg'});
 /* qualquer alteração salva marca os custos para recalcular na próxima tela */
