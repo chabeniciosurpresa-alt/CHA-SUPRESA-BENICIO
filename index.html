@@ -4,8 +4,8 @@
 <title>Doces da Analu</title>
 <link rel="manifest" href="manifest.json"><meta name="theme-color" content="#d72c62"><link rel="icon" href="favicon.png"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&family=Satisfy&family=UnifrakturCook:wght@700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Oswald:wght@400;500&family=Permanent+Marker&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://xmdnofkxueiuhnwzmyjo.supabase.co" crossorigin><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&family=Satisfy&family=Great+Vibes&display=swap" rel="stylesheet" media="print" onload="this.media='all'"><noscript><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&family=Satisfy&family=Great+Vibes&display=swap" rel="stylesheet"></noscript>
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <style>
 :root{--p:#b4506f;--ps:color-mix(in srgb,var(--p) 10%,#fff);--bg:#f8f4f2;--ink:#2a1d1d;--mu:#8a7a76;--bd:#eee3df;--ok:#1f9d6b;--wa:#d98a0b;--ba:#d64545;--in:#3b7ddd;--sb:#2b1c1e}
 *{box-sizing:border-box;margin:0}
@@ -237,7 +237,7 @@ encomendas:{t:'Encomendas',s:'O sinal e o saldo a receber são lançados no fina
  acts:[['check','Marcar como entregue',r=>upd('encomendas',r.id,{status:'Entregue'},'Encomenda entregue'),r=>!['Entregue','Cancelado'].includes(r.status)]]},
 insumos:{t:'Insumos e embalagens',s:'O que você compra e quanto custa',one:'insumo',warn:r=>!isMir(r)&&num(r.quantidade)<=num(r.minimo),live:insLive,def:{tipo:'Matéria-prima',unidade:'un',qtd_embalagem:1,quantidade:0,minimo:1},
  check:v=>!(v.qtd_embalagem>0)?'Informe quanto você comprou (maior que zero).':v.quantidade<0||v.minimo<0?'Estoque não pode ser negativo.':null,
- f:[['nome','Nome','text',,'req'],['tipo','Tipo','select',['Matéria-prima','Embalagem']],['unidade','Como você compra / conta este item?','select',[['un','Por unidade (lata, caixa, forminha, uva…)'],['kg','Por quilo (kg)'],['g','Por grama (g)'],['L','Por litro (L)'],['ml','Por mililitro (ml)']],'nolist'],['qtd_embalagem','Quanto vem na embalagem','number',,'req'],['preco_embalagem','Quanto paguei (R$)','money',,'nolist'],['uso','Quantas vezes você usa este item?','select',[['varias','Aos poucos, em várias produções (ex.: manteiga)'],['uma','Uma vez só — uso a embalagem inteira (ex.: lata de leite condensado)']],'nolist'],['calc','','info',,'nolist'],
+ f:[['nome','Nome','text',,'req'],['tipo','Tipo','select',['Matéria-prima','Embalagem']],['unidade','Comprado em','select',[['un','Unidade (un)'],['kg','Quilo (kg)'],['g','Grama (g)'],['L','Litro (L)'],['ml','Mililitro (ml)']],'nolist'],['qtd_embalagem','Quanto vem na embalagem','number',,'req'],['preco_embalagem','Quanto paguei (R$)','money',,'nolist'],['uso','Uso','select',[['varias','Aos poucos'],['uma','Embalagem inteira de uma vez']],'nolist'],['calc','','info',,'nolist'],
  ['custo_unit','Custo por g / ml / un','money',,'ro'],['quantidade','Em estoque agora','number'],['minimo','Estoque mínimo (avisa quando chegar nele)','number']],
  fmt:{qtd_embalagem:r=>`${fmtN(r.qtd_embalagem)} ${r.unidade||''} · ${brl(r.preco_embalagem)}`,
  custo_unit:r=>{if(!num(r.custo_unit))return '<span class="bd warn">Sem preço</span>';const b=baseCusto(r);return `${brl4(b.v)} <small class=mute>/${b.u}</small>`},
@@ -706,10 +706,10 @@ async function xSync(){
 
 function xLive(){
  if(window.__rt)return;let t;
- const fire=()=>{clearTimeout(t);t=setTimeout(async()=>{if(!me)return;cache={};if(Date.now()<xQuiet||Date.now()-xGoAt<2000)return;
+ const fire=()=>{clearTimeout(t);t=setTimeout(async()=>{if(!me)return;cache={};window.xDirty=1;if(Date.now()<xQuiet||Date.now()-xGoAt<2000)return;
   if(document.body.classList.contains('dr-open')){cache.insumos=await all('insumos');$('#fm')?.dispatchEvent(new Event('input',{bubbles:true}));return}
   if(document.activeElement?.closest?.('#main')&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
-  go(route)},500)};
+  window.__soft=1;go(route)},500)};
  window.__rt=sb.channel('analu-live').on('postgres_changes',{event:'*',schema:'public'},fire).subscribe();
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)fire()})}
 const xStart=start;start=async()=>{await xStart();xLive()};
@@ -718,11 +718,12 @@ async function go(r){
  if(!me)return;const ok=ALLOW[me.nivel]||[];if(!MOD[r]||!ok.includes(r))r='dashboard';
  xGoAt=Date.now();route=r;document.body.classList.toggle('is-home',r==='dashboard');document.body.classList.remove('era-debut','era-1989','era-lover','era-fearless','era-reputation','era-speak-now','era-red','era-folklore','era-evermore','era-midnights','era-ttpd','era-showgirl');document.body.classList.add('era-'+(ALBUMS[r]?.era||'debut'));document.documentElement.style.setProperty('--era-ink',ALBUMS[r]?.ink||'#34202a');document.documentElement.style.setProperty('--era-bg',ALBUMS[r]?.bg||'#fdf5f7');aiHints();history.replaceState(null,'','#'+r);document.body.classList.remove('nav-open');cache={};
  document.querySelectorAll('#side nav a').forEach(a=>a.classList.toggle('on',a.dataset.r===r));
- $('#ttl').textContent='Doces da Analu';$('#main').onclick=$('#main').onchange=$('#main').oninput=null;$('#main').innerHTML='<div class=sk></div>';
- try{if(['dashboard','produtos','precos','producao','lista','estoque','config'].includes(r))await xSync();
+ $('#ttl').textContent='Doces da Analu';$('#main').onclick=$('#main').onchange=$('#main').oninput=null;const soft=window.__soft,sy=window.scrollY;window.__soft=0;if(soft)document.body.classList.add('soft-r');else $('#main').innerHTML='<div class=sk></div>';
+ try{if(['dashboard','produtos','precos','producao','lista','estoque','config'].includes(r)&&(window.xDirty||!window.xLast||Date.now()-window.xLast>20000)){window.xDirty=0;window.xLast=Date.now();await xSync()}
   await({dashboard:dash,relatorios:rel,config:cfgView,precos:precosView,lista:listaView,produtos:xLivro,producao:xProd,orcamentos:orcView}[r]||mod)(r);
   albumHeader(r);eraCustom(r)}
  catch(e){$('#main').innerHTML=errBox(e)}
+ if(soft){window.scrollTo(0,sy);setTimeout(()=>document.body.classList.remove('soft-r'),700)}
  lowCheck()}
 
 
@@ -809,11 +810,11 @@ const SUG=[{k:/brownie/,nome:'Brownie',img:'https://i.ibb.co/4Z9Rf8LF/c09aba15-d
 const sugOf=p=>{const c=nm((p.categoria||'')+' '+p.nome);return SUG.findIndex(s=>s.k.test(c))};
 const xEmo0=p=>{const c=nm((p.categoria||'')+' '+p.nome);return/brigad/.test(c)?'🍫':/bolo/.test(c)?'🍰':/torta|pave/.test(c)?'🥧':/cookie|biscoit/.test(c)?'🍪':/pao/.test(c)?'🥐':/trufa|bombom/.test(c)?'🍬':/sorvete|gelad/.test(c)?'🍨':/cupcake/.test(c)?'🧁':'🍮'};
 const xEmo=p=>{const e=xEmo0(p),i=sugOf(p);return i<0?e:`<img class=rph src="${SUG[i].img}" alt="${esc(p.nome)}" loading=lazy onerror="this.parentNode.textContent='${e}'">`};
-const xSug=P=>{const has=new Set(P.map(sugOf)),L=SUG.map((s,i)=>[s,i]).filter(([s,i])=>!has.has(i));return L.length&&canW('produtos')?`<section class=sg><h3>Sugestões para começar</h3><p class=mute>Toque numa foto para criar a receita com o nome já preenchido e só completar os ingredientes.</p><div class=sg-row>${L.map(([s,i])=>`<button class=sg-c data-sug="${i}"><img src="${s.img}" alt="${esc(s.nome)}" loading=lazy><b>${esc(s.nome)}</b><span>+ Criar receita</span></button>`).join('')}</div></section>`:''};
+const xSug=P=>{const has=new Set(P.map(sugOf)),L=SUG.map((s,i)=>[s,i]).filter(([s,i])=>!has.has(i));return L.length&&canW('produtos')?`<section class=sg><h3>Sugestões para começar</h3><div class=sg-row>${L.map(([s,i])=>`<button class=sg-c data-sug="${i}"><img src="${s.img}" alt="${esc(s.nome)}" loading=lazy><b>${esc(s.nome)}</b><span>+ Criar receita</span></button>`).join('')}</div></section>`:''};
 async function xLivro(){
  const [P0,F]=await Promise.all([all('produtos'),all('ficha_tecnica')]);cache.insumos=await all('insumos');
  const P=P0.filter(p=>p.ativo!==false).sort((a,b)=>a.nome.localeCompare(b.nome)),w=canW('produtos'),ab=P.filter(abaixo);
- $('#main').innerHTML=`<section class=lv-hero><div><img class=lv-banner src="https://i.ibb.co/DyPtsys/5eb5d5e7-9fb0-43d1-be55-2c46355a87cf.jpg" alt="Vamos preparar o que hoje?" onerror="this.replaceWith(Object.assign(document.createElement('h2'),{textContent:'Vamos preparar o que hoje?'}))"><p>Seu livro de receitas — custos sempre atualizados com o preço dos insumos.</p></div><div class=tools><div class=sr>${ic('search',16)}<input id=q placeholder="Buscar receita…"></div>${w?`<button class=btn id=nr>${ic('plus',16)} Nova receita</button>`:''}</div></section>
+ $('#main').innerHTML=`<section class=lv-hero><div><img class=lv-banner src="https://i.ibb.co/DyPtsys/5eb5d5e7-9fb0-43d1-be55-2c46355a87cf.jpg" alt="Vamos preparar o que hoje?" onerror="this.replaceWith(Object.assign(document.createElement('h2'),{textContent:'Vamos preparar o que hoje?'}))"></div><div class=tools><div class=sr>${ic('search',16)}<input id=q placeholder="Buscar receita…"></div>${w?`<button class=btn id=nr>${ic('plus',16)} Nova receita</button>`:''}</div></section>
  ${xSug(P)}${P.length?`<div class=rg>${P.map((p,i)=>{const c=cT(p),m=margemReal(p);return `<article class=rc data-n="${esc(nm(p.nome))}"><div class=rc-h><span>${xEmo(p)}</span><em>${esc(p.categoria||'Receita')}</em></div><div class=rc-b><h3>${esc(p.nome)}</h3><small class=mute>rende ${fmtN(p.rendimento)} un · ${F.filter(f=>f.produto_id===p.id).length} ingredientes</small>
  <div class=rc-n><div><small>Custo/un</small><b>${c>0?brl(c):'—'}</b></div><div><small>Preço</small><b>${num(p.preco)?brl(p.preco):'—'}</b></div><div><small>Lucro</small>${c>0&&m!=null?`<span class="bd ${abaixo(p)?'warn':'ok'}">${Math.round(m)}%</span>`:'—'}</div></div>
  <div class=rc-a>${canW('ordens_producao')?`<button class=btn data-pr>${ic('chef',15)} Produzir</button>`:''}${w?`<button class=ib title=Editar data-ed="${i}">${ic('edit')}</button><button class=ib title=Excluir data-dl="${i}">${ic('trash')}</button>`:''}</div></div></article>`}).join('')}</div>`:`<div class="card empty">${ic('bag',40)}<p>Seu livro está vazio. Crie a primeira receita ou peça sugestões à Onze.</p></div>`}`;
@@ -829,7 +830,7 @@ const xNd=(p,q)=>{const rend=num(p.rendimento)||1,a=xPD.F.filter(f=>f.produto_id
 async function xProd(){
  const [P0,I,F]=await Promise.all([all('produtos'),all('insumos'),all('ficha_tecnica')]);cache.insumos=I;
  xPD={F,I:new Map(I.map(i=>[i.id,i])),P:P0.filter(p=>p.ativo!==false).sort((a,b)=>a.nome.localeCompare(b.nome))};
- $('#main').innerHTML=`<section class=lv-hero><div><h2>Produção rápida 🧁</h2><p>Os ingredientes saem do estoque ao produzir.</p></div></section>
+ $('#main').innerHTML=`<section class=lv-hero><div><h2>Produção rápida 🧁</h2></div></section>
  ${xPD.P.length?`<div class=rg>${xPD.P.map((p,i)=>`<article class=rc><div class=rc-h><span>${xEmo(p)}</span><em>em estoque: ${fmtN(p.estoque)}</em></div><div class=rc-b><h3>${esc(p.nome)}</h3><small class=mute>receita rende ${fmtN(p.rendimento)} un</small>
  <div class=pq><input type=number min=1 step=any inputmode=decimal data-pq="${i}" value="${num(p.rendimento)||1}"><span class=mute>unidades</span></div><div class=nd id="nd${i}">${xNd(p,num(p.rendimento)||1)}</div>
  <button class="btn w100" data-go="${i}">${ic('chef',16)} Produzir e baixar estoque</button></div></article>`).join('')}</div>`:`<div class="card empty">${ic('chef',40)}<p>Cadastre receitas no Livro de receitas para produzir aqui.</p></div>`}
@@ -1039,7 +1040,6 @@ const cssP=document.createElement('style');cssP.textContent=`#pv[data-plat=ifood
 .pchk{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--bd)}.chk{display:flex;gap:6px;align-items:center;font-size:13px}.pcmp{width:100%;border-collapse:collapse}.pcmp th,.pcmp td{padding:9px 10px;text-align:right;border-bottom:1px solid var(--bd);font-size:13px}.pcmp th:first-child{text-align:left}
 .pmod{border-top:1px dashed var(--bd);padding-top:12px;margin-top:14px}.pmh{display:flex;gap:8px;margin-bottom:8px}.pn{font-weight:600;flex:1}details.pf summary{cursor:pointer}`;document.head.append(cssP);
 
-document.head.insertAdjacentHTML('beforeend','<link href="https://fonts.googleapis.com/css2?family=Rozha+One&display=swap" rel="stylesheet">');
 {const st=document.createElement('style');st.textContent=`
 #aiB{background:linear-gradient(135deg,#d4182a,#7d0f1f)!important;font-family:'Rozha One',Georgia,serif;font-weight:400;letter-spacing:.03em;box-shadow:0 0 0 1px #ff5a6a66,0 0 22px #ff2d3f88,0 10px 28px #0006}
 #aiP{background:#34284f;border:1px solid #ff4a5a66;border-radius:22px;box-shadow:0 0 0 1px #ff3b4a33,0 0 46px #ff2d3f44,0 24px 64px #0007}
@@ -1061,7 +1061,6 @@ const ART={"Vendas hoje": "<svg viewBox=\"0 0 100 100\"><defs><linearGradient id
 {const st=document.createElement('style');st.textContent=`.kpi.kart{justify-content:space-between}.kpi .art{width:64px;height:64px;flex:none;margin-left:auto}.kpi .art svg{width:100%;height:100%;display:block}@media(max-width:700px){.kpi .art{width:52px;height:52px}}`;document.head.append(st)}
 
 
-document.head.insertAdjacentHTML('beforeend','<link href="https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap" rel="stylesheet">');
 {const st=document.createElement('style');st.textContent=`
 /* ===== camada de acabamento ===== */
 html{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
@@ -1368,7 +1367,7 @@ async function orcView(){
 .oq-a{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:auto;padding-top:12px;border-top:1px solid var(--bd)}
 `;document.head.append(st)}
 
-boot()
+document.readyState==="loading"?document.addEventListener("DOMContentLoaded",boot):boot();
 
 </script>
 <script>
@@ -1693,9 +1692,9 @@ const linhaCusto=(l,i)=>{const q=convX(l.quantidade,l.unidade||i.unidade,i);if(q
 
 /* ---- Insumos: formulário e tabela ---- */
 {const f=T.insumos.f;
- f.find(x=>x[0]==='qtd_embalagem')[1]='Quantidade que veio na embalagem (na unidade escolhida acima)';
- f.find(x=>x[0]==='preco_embalagem')[1]='Quanto paguei por essa embalagem (R$)';
- f.splice(f.findIndex(x=>x[0]==='calc'),0,['perda','Perda no preparo (%) — casca, sobra, evaporação. Deixe 0 se não houver','number',,'nolist']);
+ f.find(x=>x[0]==='qtd_embalagem')[1]='Quantidade na embalagem';
+ f.find(x=>x[0]==='preco_embalagem')[1]='Quanto paguei (R$)';
+ f.splice(f.findIndex(x=>x[0]==='calc'),0,['perda','Perda no preparo (%)','number',,'nolist']);
  T.insumos.virt=['uso','perda'];
  const a0=T.insumos.after;T.insumos.after=async(v,row)=>{await a0(v,row);await setPerda(row.id,v.perda)};
  T.insumos.fmt.custo_unit=r=>{if(!num(r.custo_unit))return '<span class="bd warn">Sem preço</span>';const b=baseCusto(r),pd=perdaPct(r.id),
@@ -1711,11 +1710,11 @@ function insLive2(fm){
   +(big?`<div class=cpr><span>Custo por ${big}</span><b>${brl(b.v*1000)}</b></div>`:'')
   +`<div class="cpr big"><span>Custo por ${b.u}</span><b>${brl4(b.v)}</b></div>`
   +(pd>0?`<div class=cpr><span>Custo real por ${b.u} (descontando ${fmtN(pd*100)}% de perda)</span><b>${brl4(ef)}</b></div>`:'')
-  +(u==='un'?'':'<p class=hint>Nas receitas você pode usar g, kg, ml ou L — o sistema converte sozinho.</p>'))}
+  )}
 
 /* ---- Receita: custo de cada ingrediente, custo por g/100 g/kg e peso da unidade ---- */
 {const f=T.produtos.f,i=f.findIndex(x=>x[0]==='rend_tipo');
- if(!f.some(x=>x[0]==='peso_un'))f.splice(i+1,0,['peso_un','Peso de 1 unidade pronta (g) — opcional, para calcular custo e preço por kg','number',,'nolist']);
+ if(!f.some(x=>x[0]==='peso_un'))f.splice(i+1,0,['peso_un','Peso de 1 unidade pronta (g)','number',,'nolist']);
  T.produtos.virt=[...new Set([...(T.produtos.virt||[]),'peso_un'])];
  const a0=T.produtos.after;T.produtos.after=async(v,row)=>{await a0(v,row);await setPesoUn(row.id,v.peso_un)};
  T.produtos.live=recLive2}
@@ -1731,7 +1730,6 @@ function recLive2(fm){
   +`<div class=cpr><span>Custo dos ingredientes (receita inteira)</span><b>${brl(tot)}</b></div>`
   +`<div class="cpr big"><span>Custo ${g?'por grama':'por unidade'}</span><b>${brl4(tot/r)}</b></div>`
   +(kgTot>0?`<div class=cpr><span>Peso total da receita</span><b>${fmtN(Math.round(kgTot))} g</b></div><div class=cpr><span>Custo por 100 g</span><b>${brl4(tot/kgTot*100)}</b></div><div class=cpr><span>Custo por kg</span><b>${brl(tot/kgTot*1000)}</b></div>`:'')
-  +'<p class=hint>Embalagem, tempo de trabalho e preço de venda ficam na aba Precificação.</p>'
   +mis.filter((m,k)=>mis.findIndex(x=>x[0].id===m[0].id)===k).map(([i,u])=>eqBox(i,u)).join('')
   +(v.__bad?.length?`<p class=hint style="color:var(--ba)">Ingrediente não encontrado: ${esc([...new Set(v.__bad)].join(', '))}. Cadastre em Insumos primeiro.</p>`:'')
   +(sem.length?`<p class=hint style="color:var(--ba)">Sem preço cadastrado: ${esc([...new Set(sem)].join(', '))}. O custo está incompleto.</p>`:''))}
@@ -1759,8 +1757,36 @@ async function xSync(){
     +(pu>0?X('Custo por kg',brl(c/pu*1000))+X('Preço por kg',pr>0?brl(pr/pu*1000):'—')+X('Peso de 1 unidade',fmtN(pu)+' g'):'');
   const k=h.indexOf('<div class=rc-a'),at=k>=0?k:h.lastIndexOf('</article>');
   return h.slice(0,at)+`<div class=pcx>${ex}</div>`+h.slice(at)}}
-{const xPT0=precosTab;precosTab=async()=>{await xPT0();const pv=$('#pv');if(pv&&PL.tab==='normal'&&!$('#pxn'))pv.insertAdjacentHTML('afterbegin',
- `<div class=note id=pxn><b>Como o preço é montado</b><br>① <b>Ingredientes</b> = quantidade × custo por g/ml/un do insumo (÷ (1 − perda), se houver) · ② + embalagem, seu trabalho, gás, energia e água · ③ + custos fixos rateados = <b>custo total por unidade</b>.<br><b>Preço = custo ÷ (1 − lucro% − taxas%)</b>. O lucro % é sobre o preço de venda; o markup é o preço ÷ custo. Para ver custo e preço por kg, informe o peso de 1 unidade pronta na receita.</div>`)}}
 {const st=document.createElement('style');st.textContent=`.pcx{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--bd)}.pcx small{display:block;color:var(--mu);font-size:11.5px}.pcx b{font-size:15px}`;document.head.append(st)}
+</script>
+<style id="perf-fix">
+/* grades nunca mais largas que a tela (era isso que fazia o iPhone "balançar" para o lado) */
+.g2,.pcs{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}
+.oq-list{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
+.rg{grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr))}
+.pgrid{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
+.g2>*,.pcs>*,.rg>*,.oq-list>*,.kpis>*,.card,.pc,.rc,.oq-c{min-width:0}
+.pcr,.pcx{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kpi>div:not(.ico):not(.art){min-width:0}.kpi b{display:block;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+@media(max-width:900px){
+ .g2>*{grid-column:auto!important}
+ .g2{grid-template-columns:minmax(0,1fr)}
+ header.top,.top{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+}
+/* no toque não existe "hover": sem pulinhos ao encostar nos cartões */
+@media(hover:none){
+ .kpi.kart:hover,.rc:hover,.sg-c:hover,.oq-c:hover{transform:none!important}
+ .kpi.kart:hover .art{transform:none!important}
+ .kpi.kart{animation:none!important}
+}
+/* atualização ao vivo sem animar de novo */
+body.soft-r *{animation:none!important}
+</style>
+<script>
+/* fontes decorativas das "eras" entram só depois que a tela já abriu */
+addEventListener('load',()=>setTimeout(()=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=UnifrakturCook:wght@700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Oswald:wght@400;500&family=Permanent+Marker&family=Rozha+One&display=swap';document.head.append(l)},1200));
+/* qualquer alteração salva marca os custos para recalcular na próxima tela */
+document.addEventListener('submit',()=>{window.xDirty=1},true);
+{const u0=upd;upd=function(...a){window.xDirty=1;return u0.apply(this,a)};const d0=delRow;delRow=function(...a){window.xDirty=1;return d0.apply(this,a)}}
 </script>
 </body></html>
